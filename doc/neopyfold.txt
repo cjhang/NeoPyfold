@@ -1,0 +1,170 @@
+*neopyfold.txt*  Fast, SimpylFold-compatible Python folding for Neovim
+*NeoPyfold*
+
+==============================================================================
+CONTENTS                                                    *neopyfold-contents*
+
+  1. Introduction ........................ |neopyfold-introduction|
+  2. Setup ............................... |neopyfold-setup|
+  3. Options ............................. |neopyfold-options|
+  4. Commands ............................ |neopyfold-commands|
+  5. nvim-ufo ............................ |neopyfold-ufo|
+  6. Performance ......................... |neopyfold-performance|
+  7. Differences from SimpylFold ......... |neopyfold-differences|
+
+==============================================================================
+1. INTRODUCTION                                         *neopyfold-introduction*
+
+NeoPyfold folds Python definitions without folding loops, conditionals or
+other indented blocks.  It is a Lua replacement for SimpylFold.
+
+It folds:
+  - `class` definitions
+  - `def` and `async def` definitions
+  - Cython `cdef`, `cpdef` and `ctypedef` definitions
+  - `if __name__ == "__main__":`
+
+Optionally it also folds:
+  - multi-line docstrings
+  - import blocks (including parenthesised/backslash continuations)
+  - trailing blank lines
+
+Fold levels are cached per line, so |'foldexpr'| is a constant-time Lua lookup.
+After an edit only a checkpointed region is rescanned.  No Tree-sitter parser
+or other dependency is required.
+
+==============================================================================
+2. SETUP                                                       *neopyfold-setup*
+
+The plugin enables itself for `python`, `cython` and `pyrex` buffers.  No
+configuration is necessary.  To change defaults: >lua
+
+    require('neopyfold').setup({
+      enabled = true,
+      fold_docstring = true,
+      fold_import = true,
+      fold_blank = false,
+      docstring_preview = false,
+      filetypes = { 'python', 'cython', 'pyrex' },
+      handle_ufo = true,
+    })
+<
+With lazy.nvim: >lua
+
+    {
+      'your-name/NeoPyfold',
+      ft = { 'python', 'cython', 'pyrex' },
+      opts = {},
+    }
+<
+==============================================================================
+3. OPTIONS                                                   *neopyfold-options*
+
+Options may be set through |neopyfold-setup|, as `g:` variables, or as `b:`
+variables.  Buffer-local values win over global values.  Native
+`neopyfold_*` names win over SimpylFold-compatible `SimpylFold_*` names.
+
+                                                       *neopyfold_fold_docstring*
+`g:neopyfold_fold_docstring` / `g:SimpylFold_fold_docstring`
+        Fold multi-line docstrings.  Default: enabled.
+
+                                                       *neopyfold_fold_import*
+`g:neopyfold_fold_import` / `g:SimpylFold_fold_import`
+        Fold contiguous import blocks.  Default: enabled.
+
+                                                       *neopyfold_fold_blank*
+`g:neopyfold_fold_blank` / `g:SimpylFold_fold_blank`
+        Keep trailing blank lines inside the preceding fold.  Default:
+        disabled (blank lines are kept outside folds).
+
+                                                       *neopyfold_docstring_preview*
+`g:neopyfold_docstring_preview` / `g:SimpylFold_docstring_preview`
+        Append the first line of a definition's docstring to the fold text.
+        Default: disabled.
+
+The equivalent buffer-local variables are `b:neopyfold_*` and
+`b:SimpylFold_*`.  After changing an option, run |:NeoPyfoldRefresh| to update
+existing folds immediately.
+
+Indentation is interpreted like SimpylFold: leading spaces divided by
+|'softtabstop'| (or |'shiftwidth'| when softtabstop is negative, otherwise
+|'tabstop'|), with a fallback to counting leading tabs.  Changing one of these
+options refreshes NeoPyfold automatically.
+
+==============================================================================
+4. COMMANDS                                                 *neopyfold-commands*
+
+                                                        *:NeoPyfoldEnable*
+:NeoPyfoldEnable        Enable NeoPyfold for the current buffer.
+
+                                                        *:NeoPyfoldDisable*
+:NeoPyfoldDisable       Disable NeoPyfold and restore the window's previous
+                        fold options.  The disable is remembered when the
+                        buffer is shown in another window later.
+
+                                                        *:NeoPyfoldToggle*
+:NeoPyfoldToggle        Toggle NeoPyfold for the current buffer.
+
+                                                        *:NeoPyfoldRecache*
+:NeoPyfoldRecache       Drop the cache and refresh folds.
+                                                        *:NeoPyfoldRefresh*
+:NeoPyfoldRefresh       Alias for |:NeoPyfoldRecache|.
+
+                                                        *:NeoPyfoldDocstrings*
+:NeoPyfoldDocstrings[!]
+                        Enable docstring folding.  With `!`, disable it.
+
+                                                        *:NeoPyfoldImports*
+:NeoPyfoldImports[!]    Enable import folding.  With `!`, disable it.
+
+                                                        *:NeoPyfoldBlanks*
+:NeoPyfoldBlanks[!]     Enable trailing blank-line folding.  With `!`,
+                        disable it.
+
+                                                        *:NeoPyfoldPreview*
+:NeoPyfoldPreview[!]    Enable docstring preview.  With `!`, disable it.
+
+When the original SimpylFold plugin is not loaded, the aliases
+|:SimpylFoldDocstrings|, |:SimpylFoldImports| and |:SimpylFoldRecache| are
+also defined.
+
+==============================================================================
+5. NVIM-UFO                                                       *neopyfold-ufo*
+
+NeoPyfold owns |'foldmethod'|, |'foldexpr'| and |'foldtext'| for its buffers.
+If nvim-ufo is already loaded, NeoPyfold detaches the buffer from ufo by
+default (`handle_ufo = true`) so the two fold providers do not fight.
+
+To use ufo for Python instead, disable NeoPyfold for Python.  To keep ufo
+loaded without detaching, set `handle_ufo = false` and configure ufo with a
+provider selector that returns `{}` for Python and
+`override_foldtext = false`.
+
+==============================================================================
+6. PERFORMANCE                                             *neopyfold-performance*
+
+On a generated 65,005-line Python file with Neovim 0.12.6 (LuaJIT):
+
+    initial full scan .............. ~23 ms
+    foldexpr for all 65k lines ..... ~1.3 ms
+    full rebuild ................... ~20 ms
+    incremental edit update ........ ~1.5 ms
+    original SimpylFold scan ....... ~2.9 s
+
+The hot path does not call Vimscript functions.  Fold levels are cached in
+Lua arrays, and edits are handled through checkpoints stored every 128 lines.
+
+==============================================================================
+7. DIFFERENCES FROM SIMPYLFOLD                            *neopyfold-differences*
+
+Fold levels and options are intentionally compatible with SimpylFold.  The
+following bugs are fixed:
+
+  - A top-level expression after a function/class no longer aborts the cache.
+  - Quotes inside comments do not start fake multi-line strings.
+  - Import detection requires an `import`/`from` word boundary.
+  - Neovim's fold update is explicitly flushed for the recomputed range, so
+    folds stay correct after structural edits.
+
+==============================================================================
+vim:tw=78:ts=8:noet:ft=help:norl:
